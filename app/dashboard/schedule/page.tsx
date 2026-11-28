@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useApp } from '../layout';
@@ -213,7 +214,7 @@ function ScheduleContent() {
       };
 
       const memberName = currentMember?.name || user.displayName || user.email?.split('@')[0] || 'Nhân viên';
-      await saveUserSchedule(storeId, user.uid, currentWeek, cleanedDraft, memberName);
+      await saveUserSchedule(storeId, user.uid, currentWeek, cleanedDraft, memberName, String(role || ''));
       setIsDirty(false);
       showToast('Đã lưu đăng ký lịch làm việc thành công!');
     } catch (err: any) {
@@ -421,7 +422,7 @@ function ScheduleContent() {
         // Employee saving their own shifts
         const mySchedule = shifts[user.uid] || { monday:[], tuesday:[], wednesday:[], thursday:[], friday:[], saturday:[], sunday:[] };
         const memberName = currentMember?.name || user.displayName || user.email?.split('@')[0] || 'Nhân viên';
-        await saveUserSchedule(storeId, user.uid, currentWeek, mySchedule, memberName);
+        await saveUserSchedule(storeId, user.uid, currentWeek, mySchedule, memberName, String(role || ''));
         setSaving(false);
         showToast('Đã lưu lịch làm của bạn thành công!');
         return;
@@ -442,7 +443,11 @@ function ScheduleContent() {
         };
       }
 
-      await saveWeekSchedule(storeId, currentWeek, sanitizedShifts, user?.uid);
+      await saveWeekSchedule(storeId, currentWeek, sanitizedShifts, user?.uid, {
+        actorName: currentMember?.name || user.displayName || user.email?.split('@')[0] || 'Quản lý',
+        actorRole: String(role || ''),
+        nameOf: (uid) => members.find((m) => m.userId === uid)?.name || uid,
+      });
       setSaving(false);
       showToast('Đã lưu lịch làm việc thành công!');
     } catch (e) {
@@ -620,6 +625,11 @@ function ScheduleContent() {
           <button onClick={goToCurrentWeek} className="btn btn-secondary btn-sm">
             Tuần này
           </button>
+          {(normRole === 'owner' || normRole === 'manager1' || normRole === 'manager2') && (
+            <Link href="/dashboard/schedule-history" className="btn btn-secondary btn-sm">
+              Lịch sử thao tác
+            </Link>
+          )}
           {activeTab === 'store' && (
             <button onClick={handleExport} className="btn btn-primary btn-sm" style={{ background: 'var(--success)' }}>
               Xuất Excel

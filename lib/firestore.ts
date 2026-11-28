@@ -14,6 +14,7 @@ import {
   AssignedTask, TaskSubmission, TaskTargetType, TaskStatus
 } from './types';
 import { getMondayOfWeek, isUserInDepartmentOnDate, isDateMatchingTask } from './departmentUtils';
+import { diffSchedules, writeScheduleLog } from './scheduleLog';
 
 export async function getUserStoresData(uid: string): Promise<{ stores: Store[]; currentStoreId: string | null }> {
   try {
@@ -642,13 +643,17 @@ export async function saveWeekSchedule(
   storeId: string,
   weekStart: string,
   shifts: Record<string, DaySchedule>,
-  updatedBy?: string
+  updatedBy?: string,
+  /** Người thao tác (ghi nhật ký lịch làm) + tên nhân viên theo uid */
+  log?: { actorName: string; actorRole: string; nameOf: (uid: string) => string },
 ): Promise<void> {
   // Ghi trực tiếp vào Firestore để đảm bảo luôn hoạt động ổn định và tức thì (không phụ thuộc Cloud Function)
   const scheduleRef = doc(db, 'stores', storeId, 'schedules', weekStart);
+  let beforeShifts: Record<string, DaySchedule> | undefined;
   try {
     const snap = await getDoc(scheduleRef);
     const existingShifts = snap.exists() ? (snap.data().shifts || {}) : {};
+    beforeShifts = existingShifts;
     const mergedShifts = { ...existingShifts, ...shifts };
     await setDoc(scheduleRef, {
       storeId,
@@ -665,6 +670,14 @@ export async function saveWeekSchedule(
       updatedAt: Timestamp.now(),
       ...(updatedBy ? { updatedBy } : {}),
     }, { merge: true });
+  }
+
+  // Nhật ký lịch làm: ngày nào của nhân viên nào đổi từ ca gì sang ca gì
+  if (log && updatedBy && beforeShifts) {
+    await writeScheduleLog(storeId, {
+      weekStart, action: 'edit', actorUid: updatedBy, actorName: log.actorName, actorRole: log.actorRole,
+      changes: diffSchedules(beforeShifts, { ...beforeShifts, ...shifts }, log.nameOf, Object.keys(shifts)),
+    });
   }
 
   // Gửi thông báo đến toàn bộ nhân viên/quản lý trong cửa hàng
@@ -691,10 +704,12 @@ export async function saveUserSchedule(
   userId: string,
   weekStart: string,
   schedule: DaySchedule,
-  memberName?: string
+  memberName?: string,
+  actorRole?: string,
 ): Promise<void> {
   const scheduleRef = doc(db, 'stores', storeId, 'schedules', weekStart);
   const now = Timestamp.now();
+  const prev = await getDoc(scheduleRef).then((s) => (s.exists() ? (s.data().shifts?.[userId] as DaySchedule | undefined) : undefined)).catch(() => null);
   await setDoc(scheduleRef, {
     storeId,
     weekStart,
@@ -704,6 +719,12 @@ export async function saveUserSchedule(
     updatedAt: now,
     updatedBy: userId,
   }, { merge: true });
+
+  // Nhật ký lịch làm (nhân viên tự đăng ký); không đọc được lịch cũ thì vẫn ghi lịch mới
+  await writeScheduleLog(storeId, {
+    weekStart, action: 'register', actorUid: userId, actorName: memberName || 'Nhân viên', actorRole: actorRole || '',
+    changes: diffSchedules(prev ? { [userId]: prev } : {}, { [userId]: schedule }, () => memberName || userId, [userId]),
+  });
 
   // Gửi thông báo đến Quản lý & Chủ cửa hàng (giống logic Mobile)
   try {
@@ -756,11 +777,16 @@ export async function setStoreDeletePassword(storeId: string, password: string):
   await updateDoc(doc(db, 'stores', storeId), { deletePassword: deleteField() });
 }
 
-export async function clearAllSchedules(storeId: string): Promise<void> {
+export async function clearAllSchedules(storeId: string, actor?: { uid: string; name: string; role: string }): Promise<void> {
   const q = query(collection(db, 'stores', storeId, 'schedules'));
   const snap = await getDocs(q);
   for (const d of snap.docs) {
     await updateDoc(d.ref, { shifts: {} });
+  }
+  if (actor) {
+    await writeScheduleLog(storeId, {
+      weekStart: `${snap.size} tuần`, action: 'clear_all', actorUid: actor.uid, actorName: actor.name, actorRole: actor.role, changes: [],
+    });
   }
 }
 

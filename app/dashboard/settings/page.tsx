@@ -5,7 +5,7 @@ import { updateStore, clearAllSchedules, deleteAllAttendances, deleteStoreAndCle
 import { ShiftDefinition, Department, StoreLocation, StoreWifi } from '@/lib/types';
 
 export default function SettingsPage() {
-  const { storeId, store } = useApp();
+  const { storeId, store, user, currentMember, role } = useApp();
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [radius, setRadius] = useState(100);
@@ -129,7 +129,7 @@ export default function SettingsPage() {
 
     setSaving(true);
     try {
-      await clearAllSchedules(storeId);
+      await clearAllSchedules(storeId, user ? { uid: user.uid, name: currentMember?.name || user.displayName || user.email || user.uid, role: String(role || '') } : undefined);
       alert('Đã xóa toàn bộ lịch làm thành công!');
     } catch (e) {
       alert('Lỗi khi xóa lịch làm');
