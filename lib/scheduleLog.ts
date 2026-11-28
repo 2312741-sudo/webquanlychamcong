@@ -140,6 +140,10 @@ export interface LegacyScheduleEvent {
   title: string;
   body: string;
   weekStart: string;
+  /** Người thao tác: người tạo thông báo luôn tự đánh dấu đã đọc → phần tử đầu của readBy */
+  actorUid: string;
+  /** Nhân viên được đăng ký / cập nhật lịch (nếu thông báo có ghi) */
+  targetUid: string;
 }
 
 export async function fetchLegacyScheduleEvents(storeId: string, fromMs: number, toMs: number): Promise<LegacyScheduleEvent[]> {
@@ -150,7 +154,16 @@ export async function fetchLegacyScheduleEvents(storeId: string, fromMs: number,
     const t = v.createdAt instanceof Timestamp ? v.createdAt.toMillis() : Number(v.createdAt) || 0;
     if (t < fromMs || t > toMs) return;
     const extra = (v.routeExtra ?? {}) as Record<string, unknown>;
-    out.push({ id: d.id, atMs: t, title: String(v.title ?? ''), body: String(v.body ?? ''), weekStart: String(extra.weekStart ?? '') });
+    const readBy = Array.isArray(v.readBy) ? (v.readBy as unknown[]) : [];
+    out.push({
+      id: d.id,
+      atMs: t,
+      title: String(v.title ?? ''),
+      body: String(v.body ?? ''),
+      weekStart: String(extra.weekStart ?? ''),
+      actorUid: readBy.length ? String(readBy[0]) : '',
+      targetUid: String(extra.userId ?? v.targetUserId ?? ''),
+    });
   });
   return out.sort((a, b) => b.atMs - a.atMs);
 }

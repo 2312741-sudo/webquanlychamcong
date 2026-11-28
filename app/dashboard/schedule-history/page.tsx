@@ -65,8 +65,12 @@ export default function ScheduleHistoryPage() {
     const fromMs = new Date(`${from}T00:00:00`).getTime();
     const toMs = new Date(`${to}T23:59:59.999`).getTime();
     try {
+      // Nhật ký chi tiết cần luật Firestore mới (schedule_logs); chưa deploy → vẫn hiện ghi nhận cũ từ thông báo
       const [l, old] = await Promise.all([
-        fetchScheduleLogs(storeId, fromMs, toMs),
+        fetchScheduleLogs(storeId, fromMs, toMs).catch((e) => {
+          setError(`Chưa đọc được nhật ký chi tiết (${e instanceof Error ? e.message : String(e)}) — cần deploy luật Firestore mới. Ghi nhận cũ bên dưới vẫn xem / xuất được.`);
+          return [] as ScheduleLog[];
+        }),
         fetchLegacyScheduleEvents(storeId, fromMs, toMs).catch(() => [] as LegacyScheduleEvent[]),
       ]);
       setLogs(l);
@@ -156,10 +160,10 @@ export default function ScheduleHistoryPage() {
       const ws2 = wb.addWorksheet('Ghi nhận cũ');
       ws2.addRow(['Thao tác trước khi có nhật ký chi tiết (lấy từ thông báo — không có chi tiết ca)']).font = { bold: true };
       ws2.addRow([]);
-      const h2 = ws2.addRow(['Thời gian', 'Tuần (thứ 2)', 'Nội dung']);
+      const h2 = ws2.addRow(['Thời gian', 'Người thao tác', 'Nhân viên', 'Tuần (thứ 2)', 'Nội dung']);
       h2.font = { bold: true };
-      for (const e of legacy) ws2.addRow([fmt(e.atMs), weekLabel(e.weekStart), `${e.title}: ${e.body}`]);
-      [18, 13, 90].forEach((w, i) => (ws2.getColumn(i + 1).width = w));
+      for (const e of legacy) ws2.addRow([fmt(e.atMs), e.actorUid ? nameOf(e.actorUid, '') : '', e.targetUid ? nameOf(e.targetUid, '') : '', weekLabel(e.weekStart), `${e.title}: ${e.body}`]);
+      [18, 22, 22, 13, 80].forEach((w, i) => (ws2.getColumn(i + 1).width = w));
     }
     const buf = await wb.xlsx.writeBuffer();
     saveAs(new Blob([buf]), `LichSu_LichLam_${sanitize(store?.name || 'CuaHang')}_${from}_${to}.xlsx`);
@@ -203,9 +207,12 @@ export default function ScheduleHistoryPage() {
             {Object.values(ACTION_LABELS).map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
           <input className="input" style={{ width: 'auto', minWidth: 180 }} placeholder="Tìm tên, ca…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <button className="btn btn-ghost btn-sm" onClick={() => { setFrom('2020-01-01'); setTo(ymd(new Date())); }} disabled={loading}>
+            Toàn bộ thời gian
+          </button>
           <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading}>{loading ? 'Đang tải…' : 'Tải lại'}</button>
         </div>
-        {error && <p style={{ fontSize: 13, color: 'var(--danger)' }}>Không tải được nhật ký: {error}</p>}
+        {error && <p style={{ fontSize: 13, color: 'var(--danger)' }}>{error}</p>}
       </div>
 
       <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
@@ -241,15 +248,18 @@ export default function ScheduleHistoryPage() {
         <div className="card" style={{ padding: 16 }}>
           <h3 style={{ fontSize: 15, fontWeight: 700 }}>Ghi nhận cũ (trước khi có nhật ký chi tiết)</h3>
           <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '4px 0 8px' }}>
-            Lấy từ thông báo đăng ký / cập nhật lịch: chỉ biết ai thao tác và tuần nào, không có chi tiết từng ca.
+            Lấy từ thông báo đăng ký / cập nhật lịch (không cần deploy luật): biết ai thao tác, lúc nào, tuần nào — không có
+            chi tiết từng ca vì trước đây hệ thống không lưu.
           </p>
           <div style={{ overflowX: 'auto' }}>
             <table className="table" style={{ width: '100%', fontSize: 13 }}>
-              <thead><tr><th>Thời gian</th><th>Tuần</th><th>Nội dung</th></tr></thead>
+              <thead><tr><th>Thời gian</th><th>Người thao tác</th><th>Nhân viên</th><th>Tuần</th><th>Nội dung</th></tr></thead>
               <tbody>
                 {legacy.map((e) => (
                   <tr key={e.id}>
                     <td style={{ whiteSpace: 'nowrap' }}>{fmt(e.atMs)}</td>
+                    <td>{e.actorUid ? nameOf(e.actorUid, '') : '—'}</td>
+                    <td>{e.targetUid ? nameOf(e.targetUid, '') : 'Cả cửa hàng'}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{weekLabel(e.weekStart)}</td>
                     <td>{e.title}: {e.body}</td>
                   </tr>
